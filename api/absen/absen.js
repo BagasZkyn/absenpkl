@@ -2,7 +2,7 @@ import fetch from 'node-fetch';
 import { CookieJar } from 'tough-cookie';
 import fetchCookie from 'fetch-cookie';
 import moment from 'moment-timezone';
-import { google } from 'googleapis'; // Tambahkan ini
+import { google } from 'googleapis';
 
 const jar = new CookieJar();
 const fetchWithCookies = fetchCookie(fetch, jar);
@@ -19,37 +19,53 @@ const users = {
   nauval: { email: '13157@gmail.com', password: '13157', qrcode: '2025/900D/SW2025-02-25', nama: 'Nauval' },
   surya: { email: '13666@gmail.com', password: '13666', qrcode: '2025/8215/SW2025-02-25', nama: 'Surya' },
   vino: { email: '13734@gmail.com', password: '13734', qrcode: '2025/59F9/SW2025-02-25', nama: 'Vino' },
-  teat: { email: 'akuntest@gmail.com', password: 'akuntest', qrcode: '2025/2210B/SW2025-04-27', nama: 'Vino' }
+  test: { email: 'akuntest@gmail.com', password: 'akuntest', qrcode: '2025/2210B/SW2025-04-27', nama: 'Test' }
 };
 
 // --- Konfigurasi Google Sheets ---
-const SPREADSHEET_ID = process.env.GOOGLE_SHEET_ID; // e.g., 'abc123xyz789'
-const SHEET_NAME = process.env.GOOGLE_SHEET_NAME; // e.g., 'Data Absen PKL' or 'Sheet1'
-const GOOGLE_CREDENTIALS = process.env.GOOGLE_SERVICE_ACCOUNT_CREDENTIALS; // Konten JSON dari file kredensial
+const SPREADSHEET_ID = process.env.GOOGLE_SHEET_ID;
+const SHEET_NAME = process.env.GOOGLE_SHEET_NAME;
 
-// Kolom di Google Sheet (0-indexed) - Sesuaikan jika perlu
-const COL_NAMA = 0; // Kolom A
-const COL_JAM_MASUK = 3; // Kolom D
-const COL_STATUS_MASUK = 4; // Kolom E
-const COL_JAM_PULANG = 5; // Kolom F
-const COL_STATUS_PULANG = 6; // Kolom G
+// Kolom di Google Sheet (0-indexed) - Sesuai dengan struktur tabel Anda
+const COL_NAMA = 0; // Kolom A - Nama
+const COL_EMAIL = 1; // Kolom B - Email
+const COL_PASSWORD = 2; // Kolom C - Password
+const COL_JAM_MASUK = 3; // Kolom D - Jam Absen Masuk
+const COL_STATUS_MASUK = 4; // Kolom E - Status Absen Masuk
+const COL_JAM_PULANG = 5; // Kolom F - Jam Absen Pulang
+const COL_STATUS_PULANG = 6; // Kolom G - Status Absen Pulang
 
 async function updateGoogleSheet(namaSiswa, waktuAbsen, jenisAbsen) {
-  if (!GOOGLE_CREDENTIALS || !SPREADSHEET_ID || !SHEET_NAME) {
-    console.error('Variabel lingkungan Google Sheets tidak lengkap.');
-    return; // Jangan lanjutkan jika konfigurasi tidak ada
+  const clientEmail = process.env.GOOGLE_CLIENT_EMAIL;
+  const privateKey = process.env.GOOGLE_PRIVATE_KEY;
+  const projectId = process.env.GOOGLE_PROJECT_ID;
+
+  if (!SPREADSHEET_ID || !SHEET_NAME) {
+    console.error('Variabel lingkungan GOOGLE_SHEET_ID atau GOOGLE_SHEET_NAME tidak lengkap.');
+    return false;
   }
 
+  if (!clientEmail || !privateKey) {
+    console.error('Variabel lingkungan GOOGLE_CLIENT_EMAIL atau GOOGLE_PRIVATE_KEY tidak lengkap.');
+    return false;
+  }
+
+  const formattedPrivateKey = privateKey.replace(/\\n/g, '\n');
+
   try {
-    const credentials = JSON.parse(GOOGLE_CREDENTIALS);
     const auth = new google.auth.GoogleAuth({
-      credentials,
+      credentials: {
+        client_email: clientEmail,
+        project_id: projectId,
+        private_key: formattedPrivateKey,
+      },
       scopes: ['https://www.googleapis.com/auth/spreadsheets'],
     });
+
     const sheets = google.sheets({ version: 'v4', auth });
 
     // 1. Dapatkan semua data nama untuk mencari baris yang sesuai
-    const namaRange = `${SHEET_NAME}!${String.fromCharCode(65 + COL_NAMA)}2:${String.fromCharCode(65 + COL_NAMA)}`; // Misal A2:A
+    const namaRange = `${SHEET_NAME}!A2:A`; // Mulai dari baris 2, skip header
     const getNamesRes = await sheets.spreadsheets.values.get({
       spreadsheetId: SPREADSHEET_ID,
       range: namaRange,
@@ -60,26 +76,27 @@ async function updateGoogleSheet(namaSiswa, waktuAbsen, jenisAbsen) {
 
     if (rowIndex === -1) {
       console.error(`Nama "${namaSiswa}" tidak ditemukan di Google Sheet.`);
-      return;
+      return false;
     }
 
     const targetRow = rowIndex + 2; // +2 karena sheet 1-indexed dan kita skip header
 
+    // 2. Tentukan kolom mana yang akan diupdate berdasarkan jenis absen
     let jamColumnLetter;
     let statusColumnLetter;
 
     if (jenisAbsen === 'Masuk') {
-      jamColumnLetter = String.fromCharCode(65 + COL_JAM_MASUK);
-      statusColumnLetter = String.fromCharCode(65 + COL_STATUS_MASUK);
+      jamColumnLetter = String.fromCharCode(65 + COL_JAM_MASUK); // Kolom D
+      statusColumnLetter = String.fromCharCode(65 + COL_STATUS_MASUK); // Kolom E
     } else { // Pulang
-      jamColumnLetter = String.fromCharCode(65 + COL_JAM_PULANG);
-      statusColumnLetter = String.fromCharCode(65 + COL_STATUS_PULANG);
+      jamColumnLetter = String.fromCharCode(65 + COL_JAM_PULANG); // Kolom F
+      statusColumnLetter = String.fromCharCode(65 + COL_STATUS_PULANG); // Kolom G
     }
 
     const rangeJam = `${SHEET_NAME}!${jamColumnLetter}${targetRow}`;
     const rangeStatus = `${SHEET_NAME}!${statusColumnLetter}${targetRow}`;
 
-    // 2. Update Jam Absen
+    // 3. Update Jam Absen
     await sheets.spreadsheets.values.update({
       spreadsheetId: SPREADSHEET_ID,
       range: rangeJam,
@@ -89,7 +106,7 @@ async function updateGoogleSheet(namaSiswa, waktuAbsen, jenisAbsen) {
       },
     });
 
-    // 3. Update Status Absen menjadi "Sudah"
+    // 4. Update Status Absen menjadi "Sudah"
     await sheets.spreadsheets.values.update({
       spreadsheetId: SPREADSHEET_ID,
       range: rangeStatus,
@@ -99,18 +116,63 @@ async function updateGoogleSheet(namaSiswa, waktuAbsen, jenisAbsen) {
       },
     });
 
-    console.log(`Google Sheet berhasil diupdate untuk ${namaSiswa} - ${jenisAbsen} pukul ${waktuAbsen}`);
+    console.log(`✅ Google Sheet berhasil diupdate untuk ${namaSiswa} - ${jenisAbsen} pukul ${waktuAbsen}`);
+    return true;
 
   } catch (error) {
-    console.error('Error saat update Google Sheet:', error.message || error);
-    // Pertimbangkan untuk mengirim notifikasi error jika update sheet gagal
+    console.error('❌ Error saat update Google Sheet:', error.message || error);
+    return false;
   }
+}
+
+// Fungsi untuk mengecek apakah absen berhasil berdasarkan response
+function isAbsenSuccessful(absenText) {
+  const lowerText = absenText.toLowerCase();
+  
+  // Kondisi yang menandakan absen GAGAL
+  const failureConditions = [
+    'error',
+    'gagal',
+    'invalid qr code',
+    'sudah melakukan absen',
+    'pulang belum diperbolehkan',
+    'qr code tidak valid',
+    'absen sudah dilakukan'
+  ];
+  
+  // Jika ada kondisi gagal, return false
+  for (const condition of failureConditions) {
+    if (lowerText.includes(condition)) {
+      return false;
+    }
+  }
+  
+  // Kondisi yang menandakan absen BERHASIL
+  const successConditions = [
+    'success',
+    'berhasil',
+    'sukses',
+    'absen tercatat'
+  ];
+  
+  // Jika ada kondisi berhasil, return true
+  for (const condition of successConditions) {
+    if (lowerText.includes(condition)) {
+      return true;
+    }
+  }
+  
+  // Jika tidak ada kondisi gagal dan tidak ada kondisi berhasil yang jelas,
+  // kita perlu hati-hati. Untuk safety, anggap gagal jika tidak ada konfirmasi sukses
+  console.warn(`⚠️ Response absen tidak jelas: ${absenText}`);
+  return false;
 }
 
 export default async function handler(req, res) {
   try {
-    await jar.removeAllCookies(); // Bersihkan cookies untuk setiap request baru
+    await jar.removeAllCookies();
     const { user } = req.query;
+    
     if (!user || !users[user]) {
       return res.status(400).send('User tidak ditemukan atau tidak valid.');
     }
@@ -118,11 +180,12 @@ export default async function handler(req, res) {
     const { email, password, qrcode, nama } = users[user];
 
     // Step 1: Login
+    console.log(`[${nama}] 🔐 Mencoba login...`);
     const loginRes = await fetchWithCookies('https://absenpkl.stmbksimo.com/sw-proses?action=login', {
       method: 'POST',
       headers: {
         'X-Requested-With': 'XMLHttpRequest',
-        'User-Agent': 'Mozilla/5.0', // Sesuaikan User-Agent jika diperlukan
+        'User-Agent': 'Mozilla/5.0',
         'Referer': 'https://absenpkl.stmbksimo.com/',
       },
       body: new URLSearchParams({ email, password })
@@ -130,81 +193,79 @@ export default async function handler(req, res) {
 
     const loginText = await loginRes.text();
     if (!loginText.toLowerCase().includes('success')) {
+      console.error(`[${nama}] ❌ Login gagal. Respon: ${loginText}`);
       return res.status(401).send(`Login gagal untuk ${nama}. Respon: ${loginText}`);
     }
-    console.log(`Login berhasil untuk: ${nama}`);
-
+    console.log(`[${nama}] ✅ Login berhasil.`);
 
     // Step 2: Absen
+    console.log(`[${nama}] 📝 Mencoba absen...`);
     const absenRes = await fetchWithCookies('https://absenpkl.stmbksimo.com/sw-proses?action=absent', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
         'Accept': '*/*',
         'X-Requested-With': 'XMLHttpRequest',
-        'User-Agent': 'Mozilla/5.0', // Sesuaikan User-Agent
+        'User-Agent': 'Mozilla/5.0',
         'Referer': 'https://absenpkl.stmbksimo.com/absent',
       },
       body: new URLSearchParams({
         qrcode,
-        latitude: '-7.530607277797366,110.58327667415142', // Latitude dan Radius tetap
+        latitude: '-7.530607277797366,110.58327667415142',
         radius: '2'
       })
     });
 
     const absenText = await absenRes.text();
-    console.log(`Respon absen untuk ${nama}: ${absenText}`);
+    console.log(`[${nama}] 📋 Respon absen: ${absenText}`);
 
-
-    // Cek apakah absen ditolak karena "pulang belum diperbolehkan" atau pesan error lain dari server
-    if (absenText.toLowerCase().includes('pulang belum diperbolehkan')) {
-      return res.status(200).send(`Absen ditolak untuk ${nama}: ${absenText}`);
+    // Step 3: Cek apakah absen berhasil
+    if (!isAbsenSuccessful(absenText)) {
+      console.log(`[${nama}] ❌ Absen ditolak/gagal: ${absenText}`);
+      return res.status(200).send(`Absen ditolak/gagal untuk ${nama}: ${absenText}`);
     }
-    // Anda bisa menambahkan pengecekan error lain di sini, misal jika qrcode tidak valid, dll.
-    // Asumsikan selain "pulang belum diperbolehkan" dan tidak mengandung "error" adalah sukses (sesuaikan jika perlu)
-    // Atau cari kata kunci sukses spesifik dari respon absen jika ada.
-    // Untuk contoh ini, kita anggap jika tidak ada error spesifik, maka berhasil.
-    // Sebaiknya ada pengecekan yang lebih robust untuk status sukses absen.
-    // Misalnya, jika `absenText` mengandung "berhasil" atau sejenisnya.
-    // Untuk sekarang, kita anggap jika tidak ada pesan error spesifik, kita lanjut.
 
+    // Step 4: Jika absen berhasil, update Google Sheet
     const waktu = moment().tz('Asia/Jakarta').format('HH:mm:ss');
-    const jam = moment().tz('Asia/Jakarta').hour(); // Jam dalam format 24 jam
-
-    // Tentukan jenis absen berdasarkan jam
-    // Absen Masuk: sebelum jam 12 siang (jam 0-11)
-    // Absen Pulang: jam 12 siang atau setelahnya (jam 12-23)
+    const jam = moment().tz('Asia/Jakarta').hour();
     const jenisAbsen = jam < 12 ? 'Masuk' : 'Pulang';
 
-    // Update Google Sheet
-    await updateGoogleSheet(nama, waktu, jenisAbsen);
+    console.log(`[${nama}] ✅ Absen berhasil! Updating Google Sheet untuk absen ${jenisAbsen}...`);
+    
+    const sheetUpdateSuccess = await updateGoogleSheet(nama, waktu, jenisAbsen);
+    
+    if (!sheetUpdateSuccess) {
+      console.error(`[${nama}] ⚠️ Absen berhasil tapi gagal update Google Sheet`);
+    }
 
-    // Kirim ke WhatsApp
-    const message = `✅ *Absensi Berhasil*\n\n👤 *Nama* : ${nama}\n⏰ *Waktu* : ${waktu} WIB\n📌 *Status* : ${jenisAbsen}`;
+    // Step 5: Kirim notifikasi WhatsApp
+    const message = `✅ *Absensi Berhasil*\n\n👤 *Nama* : ${nama}\n⏰ *Waktu* : ${waktu} WIB\n📌 *Status* : ${jenisAbsen}\n📊 *Google Sheet* : ${sheetUpdateSuccess ? 'Terupdate' : 'Gagal update'}\n\nRespon Server: ${absenText}`;
 
+    console.log(`[${nama}] 📱 Mengirim notifikasi WhatsApp...`);
     try {
-        await fetch('https://go-whatsapp-web-multidevice-production-add9.up.railway.app/send/message', { // URL API WhatsApp Anda
+        await fetch('https://go-whatsapp-web-multidevice-production-add9.up.railway.app/send/message', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'Authorization': 'Basic ' + Buffer.from('admin:admin').toString('base64') // Ganti dengan kredensial Anda
+                'Authorization': 'Basic ' + Buffer.from('admin:admin').toString('base64')
             },
             body: JSON.stringify({
-                phone: '120363415349017222@g.us', // Ganti dengan ID grup atau nomor tujuan
+                phone: '120363415349017222@g.us',
                 message,
                 reply_message_id: ''
             })
         });
-        console.log(`Notifikasi WhatsApp terkirim untuk ${nama}`);
+        console.log(`[${nama}] ✅ Notifikasi WhatsApp terkirim.`);
     } catch (waError) {
-        console.error(`Gagal mengirim notifikasi WhatsApp untuk ${nama}:`, waError.message || waError);
-        // Jangan hentikan proses hanya karena WA gagal, absen dan sheet mungkin sudah berhasil
+        console.error(`[${nama}] ❌ Gagal mengirim notifikasi WhatsApp:`, waError.message || waError);
     }
 
-    res.status(200).send(`Absen ${jenisAbsen} untuk ${nama} pukul ${waktu} berhasil. Respon server: ${absenText}. Google Sheet diupdate.`);
+    const responseMessage = `✅ Absen ${jenisAbsen} untuk ${nama} pukul ${waktu} berhasil!\n📊 Google Sheet: ${sheetUpdateSuccess ? 'Berhasil diupdate' : 'Gagal diupdate'}\n📋 Respon server: ${absenText}`;
+    
+    res.status(200).send(responseMessage);
 
   } catch (err) {
-    console.error('ERROR SAAT PROSES ABSEN UTAMA:', err.message || err);
+    console.error(`[${req.query.user || 'UNKNOWN_USER'}] ❌ ERROR SAAT PROSES ABSEN UTAMA:`, err.message || err, err.stack);
     res.status(500).send(`Terjadi kesalahan internal saat proses absen: ${err.message}`);
   }
 }
