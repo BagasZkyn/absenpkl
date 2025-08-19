@@ -150,25 +150,37 @@ async function resetAllAbsenData() {
   }
 }
 
+// --- Konfigurasi Notifikasi ---
+const WHATSAPP_API_URL = process.env.WHATSAPP_API_URL;
+const WHATSAPP_API_TOKEN = process.env.WHATSAPP_API_TOKEN;
+const WHATSAPP_TARGET_GROUP = process.env.WHATSAPP_TARGET_GROUP;
+
 // Fungsi untuk mengirim notifikasi WhatsApp
 async function sendWhatsAppNotification(message) {
-  try {
-    await fetch('https://go-whatsapp-web-multidevice-production-add9.up.railway.app/send/message', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Basic ' + Buffer.from('admin:admin').toString('base64')
-      },
-      body: JSON.stringify({
-        phone: '120363415349017222@g.us',
-        message,
-        reply_message_id: ''
-      })
-    });
-    console.log('✅ Notifikasi WhatsApp terkirim');
-  } catch (waError) {
-    console.error('❌ Gagal mengirim notifikasi WhatsApp:', waError.message || waError);
-  }
+    if (!WHATSAPP_API_URL || !WHATSAPP_TARGET_GROUP) {
+        console.log('WhatsApp API URL atau Target Group tidak di-set, notifikasi dilewati.');
+        return;
+    }
+
+    try {
+        const authHeader = WHATSAPP_API_TOKEN ? `Bearer ${WHATSAPP_API_TOKEN}` : 'Basic ' + Buffer.from('admin:admin').toString('base64');
+
+        await fetch(WHATSAPP_API_URL, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': authHeader
+            },
+            body: JSON.stringify({
+                phone: WHATSAPP_TARGET_GROUP,
+                message,
+                reply_message_id: ''
+            })
+        });
+        console.log('✅ Notifikasi WhatsApp terkirim.');
+    } catch (waError) {
+        console.error('❌ Gagal mengirim notifikasi WhatsApp:', waError.message || waError);
+    }
 }
 
 export default async function handler(req, res) {
